@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "termi-anime"
+version = "0.4.0"
+description = "Terminal pet companion with animated reactions for Bash/Zsh"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [{name = "termi-anime contributors"}]
+dependencies = []
+
+[project.scripts]
+termi-anime = "termi_anime.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["termi_anime*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

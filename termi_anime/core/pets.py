@@ -1,0 +1,352 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+MOODS = ("idle", "running", "happy", "error", "sleep")
+
+
+@dataclass(frozen=True)
+class PetDef:
+    name: str
+    label: str
+    emoji: str
+    color: str  # ANSI color name key
+    personality: str
+    frames: dict[str, list[str]]
+    catchphrases: dict[str, list[str]]
+    compact: list[str] = field(default_factory=lambda: ["(o.o)", "(^.^)"])
+
+
+def _f(*lines: str) -> list[str]:
+    return list(lines)
+
+
+PETS: dict[str, PetDef] = {
+    "cat": PetDef(
+        name="cat",
+        label="Cat",
+        emoji="🐱",
+        color="magenta",
+        personality="curious and elegant",
+        frames={
+            "idle": _f(
+                "  /\\_/\\  ",
+                " ( o.o ) ",
+                "  > ^ <  ",
+                " /|   |\\ ",
+                "(_|   |_)"
+            ),
+            "walk1": _f(
+                "  /\\_/\\  ",
+                " ( o.o ) ",
+                "  > ^ <  ",
+                " /|   |\\ ",
+                "(_|  /_) "
+            ),
+            "walk2": _f(
+                "  /\\_/\\  ",
+                " ( o.o ) ",
+                "  > ^ <  ",
+                " /|   |\\ ",
+                " (_\\  |_)"
+            ),
+            "run1": _f(
+                "  /\\_/\\  ",
+                " ( >.> ) ",
+                "  > ~ <  ",
+                " /|   |\\ ",
+                "(_/   \\_)"
+            ),
+            "run2": _f(
+                "  /\\_/\\  ",
+                " ( >.> )~",
+                "  > ~ <  ",
+                " /|   |\\ ",
+                " ( \\ / ) "
+            ),
+            "happy": _f(
+                "  /\\_/\\  ",
+                " ( ^.^ ) ",
+                "  > w <  ",
+                " /|   |\\ ",
+                "(_|   |_)"
+            ),
+            "error": _f(
+                "  /\\_/\\  ",
+                " ( x.x )!",
+                "  > n <  ",
+                " /|   |\\ ",
+                "(_|   |_)"
+            ),
+            "sleep": _f(
+                "  /\\_/\\ z",
+                " ( -.- )z",
+                "  > _ < Z",
+                " /|   |\\ ",
+                "(_|___|_)"
+            ),
+        },
+        compact=[
+            " /\\_/\\ (o.o) >^< ",
+            " /\\_/\\ (^.^) >w< ",
+        ],
+        catchphrases={
+            "running": ["paws ready...", "hopping to it~", "chasing the command!"],
+            "happy": ["purrfect!", "nailed it!", "that was smooth~"],
+            "error": ["oops, missed that jump.", "hiss... bad command.", "let's try again."],
+            "idle": ["stretching paws.", "watching you type.", "ready when you are."],
+        },
+    ),
+    "dog": PetDef(
+        name="dog",
+        label="Dog",
+        emoji="🐶",
+        color="yellow",
+        personality="loyal and upbeat",
+        frames={
+            "idle": _f(
+                "  /^ ^\\  ",
+                " / 0 0 \\ ",
+                " V\\ Y /V ",
+                "  / - \\  ",
+                " /  |  \\ ",
+                "(___|___)"
+            ),
+            "walk1": _f(
+                "  /^ ^\\  ",
+                " / 0 0 \\ ",
+                " V\\ Y /V ",
+                "  / - \\  ",
+                " /  |  \\ ",
+                "(__/ \\__)"
+            ),
+            "walk2": _f(
+                "  /^ ^\\  ",
+                " / 0 0 \\ ",
+                " V\\ Y /V ",
+                "  / - \\  ",
+                " /  |  \\ ",
+                "(_/   \\_)"
+            ),
+            "run1": _f(
+                "  /^ ^\\  ",
+                " / o o \\ ",
+                " V\\ Y /V~",
+                "  / - \\  ",
+                " /  |  \\ ",
+                "(_/   \\_)"
+            ),
+            "run2": _f(
+                "  /^ ^\\  ",
+                " / o o \\~",
+                " V\\ Y /V ",
+                "  / - \\  ",
+                " /  |  \\ ",
+                "(__/ \\__)"
+            ),
+            "happy": _f(
+                "  /^ ^\\  ",
+                " / ^ ^ \\ ",
+                " V\\ w /V ",
+                "  / - \\  ",
+                " /  |  \\ ",
+                "(___|___)"
+            ),
+            "error": _f(
+                "  /^ ^\\  ",
+                " / . . \\ ",
+                " V\\ ~ /V ",
+                "  / - \\  ",
+                " /  |  \\ ",
+                "(___|___)"
+            ),
+            "sleep": _f(
+                "  /^ ^\\ z",
+                " / - - \\z",
+                " V\\ _ /V ",
+                "  / - \\  ",
+                " /____ \\ ",
+                "         "
+            ),
+        },
+        compact=[
+            " /^ ^\\ (0.0) VYV ",
+            " /^ ^\\ (^.^) VwV ",
+        ],
+        catchphrases={
+            "running": ["fetching that!", "zoom zoom!", "on the trail!"],
+            "happy": ["good job! *wag*", "treat time!", "we did it!"],
+            "error": ["ruff... that failed.", "no worries, try again!", "I still believe in you."],
+            "idle": ["tail wagging.", "ready to go!", "sitting pretty."],
+        },
+    ),
+    "unicorn": PetDef(
+        name="unicorn",
+        label="Unicorn",
+        emoji="🦄",
+        color="cyan",
+        personality="magical and cheerful",
+        frames={
+            "idle": _f(
+                "     /| ",
+                "  \\_/ | ",
+                " =( o )=",
+                "  /   \\ ",
+                " /|   |\\",
+                "(_|   |_)"
+            ),
+            "walk1": _f(
+                "     /| ",
+                "  \\_/ | ",
+                " =( o )=",
+                "  /   \\ ",
+                " /|   |\\",
+                "(_/   |_)"
+            ),
+            "walk2": _f(
+                "     /| ",
+                "  \\_/ | ",
+                " =( o )=",
+                "  /   \\ ",
+                " /|   |\\",
+                "(_|   \\_)"
+            ),
+            "run1": _f(
+                "   * /| ",
+                "  \\_/ |*",
+                " =( > )=",
+                " ~/   \\~",
+                " /|   |\\",
+                "(_/   \\_)"
+            ),
+            "run2": _f(
+                "  *  /|*",
+                "  \\_/ | ",
+                " =( > )=",
+                "~ /   \\ ",
+                " /|   |\\",
+                "( \\   / )"
+            ),
+            "happy": _f(
+                "  *  /|*",
+                "  \\_/ | ",
+                " =( ^ )=",
+                "  /   \\ ",
+                " /|   |\\",
+                "(_|   |_)"
+            ),
+            "error": _f(
+                "  !  /| ",
+                "  \\_/ | ",
+                " =( x )=",
+                "  /   \\ ",
+                " /|   |\\",
+                "(_|   |_)"
+            ),
+            "sleep": _f(
+                "     /|z",
+                "  \\_/ |z",
+                " =( - )=",
+                "  /___\\ ",
+                " /|   |\\",
+                "         "
+            ),
+        },
+        compact=[
+            "   /| =(o)= /|\\ ",
+            " * /| =(^)= /|\\ ",
+        ],
+        catchphrases={
+            "running": ["sparkle sprint!", "magic in motion~", "galloping!"],
+            "happy": ["magical success!", "sparkles everywhere!", "glorious!"],
+            "error": ["oops, tripped on a rainbow.", "magic hiccup!", "we can fix it."],
+            "idle": ["shimmering.", "ready to sparkle.", "horn polished."],
+        },
+    ),
+    "seal": PetDef(
+        name="seal",
+        label="Seal",
+        emoji="🦭",
+        color="blue",
+        personality="chill and adorable",
+        frames={
+            "idle": _f(
+                "   .---.   ",
+                "  ( o.o )  ",
+                " /(     )\\ ",
+                "(  \\___/  )",
+                " ^^     ^^ "
+            ),
+            "walk1": _f(
+                "   .---.   ",
+                "  ( o.o )  ",
+                " /(     )\\~",
+                "(  \\___/  )",
+                " ^^    ^^  "
+            ),
+            "walk2": _f(
+                "   .---.   ",
+                "  ( o.o )  ",
+                "~/(     )\\ ",
+                "(  \\___/  )",
+                "  ^^    ^^ "
+            ),
+            "run1": _f(
+                "   .---.   ",
+                "  ( o.O )~ ",
+                "~/(     )\\~",
+                "(  \\___/  )",
+                " ~~     ~~ "
+            ),
+            "run2": _f(
+                "   .---.  ~",
+                " ~( o.O )  ",
+                "~/(     )\\~",
+                "(  \\___/  )",
+                "  ~~   ~~  "
+            ),
+            "happy": _f(
+                "   .---.   ",
+                "  ( ^.^ )  ",
+                " /(     )\\ ",
+                "(  \\___/  )",
+                " ^^     ^^ "
+            ),
+            "error": _f(
+                "   .---.   ",
+                "  ( ;.; )  ",
+                " /(     )\\ ",
+                "(  \\___/  )",
+                " vv     vv "
+            ),
+            "sleep": _f(
+                "   .---. z ",
+                "  ( -.- )z ",
+                " /(     )\\ ",
+                "(  \\___/  )",
+                " ~~     ~~ "
+            ),
+        },
+        compact=[
+            " (o.o) /(   )\\ ",
+            " (^.^) /(   )\\ ",
+        ],
+        catchphrases={
+            "running": ["sliding in!", "waddle hop!", "ar ar! going!"],
+            "happy": ["seal of approval!", "splash!", "nice and smooth!"],
+            "error": ["bonk... slipped.", "argh, try again!", "still cute though."],
+            "idle": ["sunbathing.", "blub blub.", "comfy."],
+        },
+    ),
+}
+
+DEFAULT_PET = "cat"
+
+
+def get_pet(name: str) -> PetDef:
+    key = (name or DEFAULT_PET).lower().strip()
+    return PETS.get(key, PETS[DEFAULT_PET])
+
+
+def list_pets() -> list[str]:
+    return list(PETS.keys())
