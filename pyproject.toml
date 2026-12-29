@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "termi-anime"
-version = "0.4.0"
-description = "Terminal pet companion with animated reactions for Bash/Zsh"
+version = "0.5.0"
+description = "Terminal pet companion with animated reactions for Bash, Zsh and PowerShell"
 readme = "README.md"
 requires-python = ">=3.9"
 license = {text = "MIT"}

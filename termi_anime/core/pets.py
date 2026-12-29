@@ -340,6 +340,66 @@ PETS: dict[str, PetDef] = {
     ),
 }
 
+
+def _simple_frames(top: str, face: str, body: str, feet: tuple[str, str]) -> dict[str, list[str]]:
+    """ASCII fallback frames (used with NO_COLOR); ``{e}`` in face is the eye."""
+    def frame(eye: str, mark: str, step: int) -> list[str]:
+        return [top + mark, face.replace("{e}", eye), body, feet[step]]
+
+    return {
+        "idle": frame("o", "", 0), "walk1": frame("o", "", 0), "walk2": frame("o", "", 1),
+        "run1": frame(">", " ~", 0), "run2": frame(">", " ~", 1),
+        "happy": frame("^", " *", 0), "error": frame("x", " !", 0), "sleep": frame("-", " z", 0),
+    }
+
+
+PETS.update({
+    "parrot": PetDef(
+        name="parrot", label="Parrot", emoji="🦜", color="red",
+        personality="chatty and colorful",
+        frames=_simple_frames("   ,--. ", "  ( {e} )>", " //|  | ", (" ~~\"-\"- ", " ~~-\"-\" ")),
+        catchphrases={
+            "running": ["squawk! on it!", "wings out!", "repeat after me: go!"],
+            "happy": ["pretty command!", "cracker earned!", "squaaawk, nice!"],
+            "error": ["rawk! wrong word.", "squawk... say again?", "feathers ruffled."],
+            "idle": ["preening.", "who's a good shell?", "listening closely."],
+        },
+    ),
+    "pigeon": PetDef(
+        name="pigeon", label="Pigeon", emoji="🐦", color="blue",
+        personality="calm city messenger",
+        frames=_simple_frames("    __  ", "   ({e} )>", " \\\\_)  ", ("   ^ ^  ", "   ^^   ")),
+        catchphrases={
+            "running": ["coo, delivering!", "message sent!", "head bob, go!"],
+            "happy": ["coo-roo, delivered!", "found a crumb!", "smooth landing!"],
+            "error": ["coo... lost the letter.", "wrong rooftop.", "flap and retry."],
+            "idle": ["pecking about.", "coo.", "watching the street."],
+        },
+    ),
+    "ant": PetDef(
+        name="ant", label="Ant", emoji="🐜", color="orange",
+        personality="tiny and tireless",
+        frames=_simple_frames("      \\/ ", "()()({e}{e})", " /|\\/|\\ ", ("/ | | \\ ", "\\ | | / ")),
+        catchphrases={
+            "running": ["march march!", "carrying it!", "the colony is on it!"],
+            "happy": ["crumb secured!", "teamwork!", "50x my weight, easy!"],
+            "error": ["dropped the crumb.", "trail lost.", "regroup, colony!"],
+            "idle": ["antennae up.", "digging.", "scouting."],
+        },
+    ),
+    "rabbit": PetDef(
+        name="rabbit", label="Rabbit", emoji="🐰", color="white",
+        personality="gentle and quick",
+        frames=_simple_frames(" (\\(\\  ", " ( {e}.{e})", " o_(\")(\")", ("        ", "  \"  \"  ")),
+        catchphrases={
+            "running": ["hop hop hop!", "ears back, go!", "binky time!"],
+            "happy": ["carrot time!", "happy binky!", "hopped right over it!"],
+            "error": ["thump! that hurt.", "wrong burrow.", "nose twitch... retry?"],
+            "idle": ["nibbling.", "nose twitching.", "ears up."],
+        },
+    ),
+})
+
 DEFAULT_PET = "cat"
 
 

@@ -6,6 +6,7 @@ from typing import Iterable
 from ..core.pets import PetDef, get_pet
 from ..core.state import PetState
 from .ansi import colorize, mood_color, mood_label
+from .sprites import sprite_lines
 
 
 def mood_from_event(event: str) -> str:
@@ -63,6 +64,9 @@ def random_phrase(pet: PetDef, mood: str) -> str:
 def render_block(state: PetState, mood: str | None = None, tick: int = 0, color: bool = True, width: int | None = None) -> str:
     pet = get_pet(state.species)
     m = mood or state.mood
+    if color:
+        pose = {"running": "run1", "ok": "happy", "fail": "error"}.get(m, m)
+        return "\n".join([status_line(state, m, color=True), *sprite_lines(state.species, pose)])
     lines = frame_for(pet, m, tick)
     c = mood_color(m)
     rendered = [colorize(line, c, bold=(m in ("happy", "error", "running")), enabled=color) for line in lines]

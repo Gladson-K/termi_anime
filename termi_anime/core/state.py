@@ -64,12 +64,23 @@ def load_state(path: Path = STATE_FILE) -> PetState:
     return state
 
 
+def _write_json(path: Path, data: dict[str, Any]) -> None:
+    """Atomic write that tolerates several shells saving at the same time."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    for attempt in range(5):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:  # Windows: another process has the file open
+            time.sleep(0.02 * (attempt + 1))
+    tmp.unlink()
+
+
 def save_state(state: PetState, path: Path = STATE_FILE) -> None:
     state.clamp()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(asdict(state), indent=2) + "\n")
-    tmp.replace(path)
+    _write_json(path, asdict(state))
 
 
 def apply_decay(state: PetState, now: float | None = None) -> PetState:
@@ -157,7 +168,4 @@ def load_config() -> dict[str, Any]:
 
 
 def save_config(cfg: dict[str, Any]) -> None:
-    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = CONFIG_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2) + "\n")
-    tmp.replace(CONFIG_FILE)
+    _write_json(CONFIG_FILE, cfg)

@@ -1,6 +1,6 @@
 from termi_anime.core.state import PetState
 from termi_anime.render.renderer import badge, frame_for, mood_from_event, render_block
-from termi_anime.core.pets import get_pet
+from termi_anime.core.pets import get_pet, list_pets
 
 
 def test_mood_from_event():
@@ -10,7 +10,7 @@ def test_mood_from_event():
 
 
 def test_frame_for_all_pets():
-    for name in ["cat", "dog", "unicorn", "seal"]:
+    for name in list_pets():
         pet = get_pet(name)
         for mood in ["idle", "running", "happy", "error", "sleep"]:
             lines = frame_for(pet, mood, tick=0)
@@ -30,7 +30,7 @@ def test_badge_and_block():
 
 
 def test_pet_frames_include_motion():
-    for name in ["cat", "dog", "unicorn", "seal"]:
+    for name in list_pets():
         f = get_pet(name).frames
         for key in ("idle", "walk1", "walk2", "run1", "run2", "happy", "error", "sleep"):
             assert key in f

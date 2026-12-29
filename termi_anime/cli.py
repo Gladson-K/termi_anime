@@ -3,15 +3,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import random
+import shlex
 import shutil
-import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
-from . import __version__
+from . import __version__, sound
+from .console import IS_WINDOWS, enable_vt, open_terminal, prepare_stdout
 from .core.pets import get_pet, list_pets
 from .core.state import (
     PetState,
@@ -22,44 +23,65 @@ from .core.state import (
     save_config,
     save_state,
 )
-from .render.ansi import colorize, mood_color, supports_color
-from .render.renderer import badge, frame_for, mood_from_event, render_block, render_demo, status_line
-from .shell.hooks import install_hook, remove_hook
-from .transport.socket_bus import EventServer, send_event, socket_path
-
-
-def _c(enabled: bool):
-    return enabled
+from .render.ansi import colorize, supports_color
+from .render.renderer import badge, render_block, status_line
+from .shell.hooks import (
+    BASH_SNIPPET, SHELLS, ZSH_SNIPPET, ensure_launcher, install_hook,
+    powershell_snippet, rc_paths_for, remove_hook,
+)
+from .transport.socket_bus import send_event
 
 
 def ensure_cli_shim() -> Path:
     """Create ~/.local/bin/termi-anime so shell hooks work without pip install."""
-    root = Path(__file__).resolve().parent.parent
+    launcher = ensure_launcher()
     shim_dir = Path.home() / ".local" / "bin"
     shim_dir.mkdir(parents=True, exist_ok=True)
-    shim = shim_dir / "termi-anime"
-    content = (
-        "#!/usr/bin/env bash\n"
-        f'export PYTHONPATH="{root}"${{PYTHONPATH:+:$PYTHONPATH}}\n'
-        'exec python3 -m termi_anime "$@"\n'
-    )
-    if not shim.exists() or shim.read_text() != content:
-        shim.write_text(content)
+    if IS_WINDOWS:
+        shim = shim_dir / "termi-anime.cmd"
+        content = f'@"{sys.executable}" "{launcher}" %*\n'
+    else:
+        shim = shim_dir / "termi-anime"
+        content = f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(launcher))} "$@"\n'
+    if not shim.exists() or shim.read_text(encoding="utf-8", errors="replace") != content:
+        shim.write_text(content, encoding="utf-8")
         shim.chmod(0o755)
     return shim
 
 
+def _policy_blocks_profiles(shell: str) -> bool:
+    exe = shutil.which(shell)
+    if not IS_WINDOWS or not exe:
+        return False
+    result = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", "Get-ExecutionPolicy"],
+                            capture_output=True, text=True)
+    return result.stdout.strip() in ("Restricted", "AllSigned")
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     shell = args.shell
+    try:
+        paths = rc_paths_for(shell)
+    except RuntimeError as exc:
+        print(f"termi-anime: {exc}", file=sys.stderr)
+        return 1
     if args.remove:
-        path = remove_hook(shell)
-        print(f"removed termi-anime hook from {path}")
+        for path in paths:
+            remove_hook(shell, path)
+            print(f"removed termi-anime hook from {path}")
         return 0
     shim = ensure_cli_shim()
-    path = install_hook(shell)
-    print(f"installed termi-anime hook in {path}")
+    for path in paths:
+        install_hook(shell, path)
+        print(f"installed termi-anime hook in {path}")
     print(f"cli shim: {shim}")
-    print(f"next: source {path}")
+    if shell in ("powershell", "pwsh"):
+        print("next: open a new PowerShell window")
+        if _policy_blocks_profiles(shell):
+            print("note: your execution policy blocks profile scripts. To allow local ones, run:\n"
+                  "      Set-ExecutionPolicy -Scope CurrentUser RemoteSigned")
+    else:
+        print(f"next: source {paths[0]}")
     return 0
 
 
@@ -86,12 +108,7 @@ def cmd_pet(args: argparse.Namespace) -> int:
         pet = get_pet(name)
         print(colorize(f"\n✨ {pet.emoji}  {state.name} the {pet.label} has joined your terminal!", pet.color, bold=True, enabled=color))
         print(colorize(f"   personality: {pet.personality}", "gray", enabled=color))
-        try:
-            from .render.sprites import sprite_lines
-            for line in sprite_lines(state.species, "happy", color=color):
-                print("   " + line)
-        except Exception:
-            pass
+        sound.play(name, "ok")
         try:
             from .render.animate import animate_hop
             animate_hop(state, mood="happy", message=f"{pet.emoji} {state.name} is ready! Type commands and I'll hop along.", color=color, duration=0.8, direction=1)
@@ -153,38 +170,51 @@ def cmd_react(args: argparse.Namespace) -> int:
 
 def cmd_animate(args: argparse.Namespace) -> int:
     from .render.animate import animate_reaction
-    state = load_state()
+
     event = args.event
-    # update state for start/fail/ok so prompt/status stay in sync
-    result = apply_reaction(state, event=event, exit_code=args.code, command=args.cmd or "", elapsed=args.elapsed)
+    command = args.cmd or os.environ.get("TERMI_ANIME_CMD", "")
+    state = load_state()
+    result = apply_reaction(state, event=event, exit_code=args.code, command=command, elapsed=args.elapsed)
     save_state(state)
-    payload = {
+    send_event({
         "type": "react",
         "event": event,
         "mood": state.mood,
         "species": state.species,
         "name": state.name,
         "exit_code": args.code,
-        "command": (args.cmd or "")[:200],
+        "command": command[:200],
         "elapsed": args.elapsed,
         "events": result.get("events", []),
         "ts": time.time(),
-    }
-    send_event(payload)
-    color = not args.no_color and supports_color()
+    })
+    captured = sys.stdout
+    if args.tty:
+        try:
+            sys.stdout = open_terminal()
+            enable_vt()
+        except OSError:
+            sys.stdout = captured
+    on_terminal = sys.stdout is not captured or not args.tty
     try:
-        animate_reaction(state, event=event, command=args.cmd or "", exit_code=args.code, elapsed=args.elapsed, color=color)
-        save_state(state)
-    except Exception:
-        # never break the user's shell
-        print(status_line(state, mood=state.mood, exit_code=args.code, color=color))
-    for e in result.get("events", []):
-        if e.startswith("level_up:"):
-            lvl = e.split(":", 1)[1]
-            print(colorize(f"✨ {state.name} leveled up to {lvl}!", "yellow", bold=True, enabled=color))
-        elif e.startswith("streak:"):
-            s = e.split(":", 1)[1]
-            print(colorize(f"🔥 streak {s}!", "orange", bold=True, enabled=color))
+        if on_terminal:
+            color = not args.no_color and supports_color()
+            if event != "start":  # one sound per command, when its result is known
+                sound.play(state.species, event)
+            animate_reaction(state, event=event, command=command, exit_code=args.code, elapsed=args.elapsed, color=color)
+            save_state(state)
+            for e in result.get("events", []):
+                kind, _, value = e.partition(":")
+                if kind == "level_up":
+                    print(colorize(f"✨ {state.name} leveled up to {value}!", "yellow", bold=True, enabled=color))
+                elif kind == "streak":
+                    print(colorize(f"🔥 streak {value}!", "orange", bold=True, enabled=color))
+    finally:
+        if sys.stdout is not captured:
+            sys.stdout.close()
+            sys.stdout = captured
+    if args.badge:
+        print(badge(state, exit_code=args.code, color=False), end="")
     return 0
 
 
@@ -226,26 +256,6 @@ def cmd_demo(args: argparse.Namespace) -> int:
     return 0
 
 
-def _term_size() -> tuple[int, int]:
-    sz = shutil.get_terminal_size((80, 24))
-    return sz.columns, sz.lines
-
-
-def _clear() -> None:
-    sys.stdout.write("\033[2J\033[H")
-    sys.stdout.flush()
-
-
-def _hide_cursor() -> None:
-    sys.stdout.write("\033[?25l")
-    sys.stdout.flush()
-
-
-def _show_cursor() -> None:
-    sys.stdout.write("\033[?25h")
-    sys.stdout.flush()
-
-
 def cmd_wander(args: argparse.Namespace) -> int:
     """Full-screen pet GUI (also available as `termi-anime gui`)."""
     from .gui import run_gui
@@ -255,50 +265,6 @@ def cmd_wander(args: argparse.Namespace) -> int:
 def cmd_gui(args: argparse.Namespace) -> int:
     from .gui import run_gui
     return run_gui(replay_on_start=True, speed=args.speed)
-
-
-def _mirror(line: str) -> str:
-    # simple mirror for cute effect; not perfect but readable
-    table = str.maketrans({"/": "\\", "\\": "/", "(": ")", ")": "(", "<": ">", ">": "<", "{": "}", "}": "{"})
-    return line.translate(table)[::-1]
-
-
-def _read_key(fd: int) -> str | None:
-    import select
-    r, _, _ = select.select([fd], [], [], 0)
-    if not r:
-        return None
-    try:
-        return os.read(fd, 1).decode(errors="ignore")
-    except Exception:
-        return None
-
-
-_SOCKET_SERVER: EventServer | None = None
-
-
-def _poll_socket_nonblocking() -> dict | None:
-    global _SOCKET_SERVER
-    if _SOCKET_SERVER is None:
-        try:
-            _SOCKET_SERVER = EventServer()
-            _SOCKET_SERVER.start()
-        except Exception:
-            _SOCKET_SERVER = False  # type: ignore
-            return None
-    if _SOCKET_SERVER is False:
-        return None
-    return _SOCKET_SERVER.recv()  # type: ignore
-
-
-def _close_socket_server() -> None:
-    global _SOCKET_SERVER
-    if _SOCKET_SERVER and _SOCKET_SERVER is not False:
-        try:
-            _SOCKET_SERVER.close()
-        except Exception:
-            pass
-    _SOCKET_SERVER = None
 
 
 def cmd_summon(args: argparse.Namespace) -> int:
@@ -315,37 +281,87 @@ def cmd_summon(args: argparse.Namespace) -> int:
     pet = get_pet(state.species)
     print(colorize(f"\n{pet.emoji}  Summoning {state.name} the {pet.label} into this terminal...", pet.color, bold=True, enabled=color))
     print(colorize("   I'll hop on every command you run. Type `exit` to return.\n", "gray", enabled=color))
+    sound.play(state.species, "ok")
     try:
         from .render.animate import animate_hop
         animate_hop(state, mood="happy", message=f"{pet.emoji} {state.name} is here! Let's go.", color=color, duration=0.7, direction=1)
     except Exception:
         pass
-    return cmd_session(argparse.Namespace())
+    return cmd_session(args)
+
+
+def detect_shell() -> str:
+    if IS_WINDOWS:
+        # PowerShell 7 puts its own module folder first in PSModulePath
+        first = os.environ.get("PSModulePath", "").split(os.pathsep)[0].lower()
+        if first.endswith("\\documents\\powershell\\modules") and shutil.which("pwsh"):
+            return "pwsh"
+        return "powershell" if shutil.which("powershell") else "pwsh"
+    name = Path(os.environ.get("SHELL", "bash")).name
+    return name if name in ("bash", "zsh", "pwsh") else "bash"
 
 
 def cmd_session(args: argparse.Namespace) -> int:
-    # start a bash session with hook loaded for this session only
-    shell = os.environ.get("SHELL", "/bin/bash")
-    wrapper = Path(f"/tmp/termi-anime-session-{os.getpid()}.bashrc")
-    user_rc = Path.home() / ".bashrc"
-    content = ""
-    if user_rc.exists():
-        content += f"[ -f {user_rc} ] && source {user_rc}\n"
-    # append snippet directly (guard against double hook if user_rc already installed it)
-    from .shell.hooks import BASH_SNIPPET
-    content += "\n" + BASH_SNIPPET + "\n"
-    wrapper.write_text(content)
+    """Start a shell with the hook loaded for this session only."""
+    shell = getattr(args, "shell", None) or detect_shell()
+    exe = shutil.which(shell)
+    if not exe:
+        print(f"termi-anime: {shell} was not found on PATH", file=sys.stderr)
+        return 1
     env = os.environ.copy()
     env["TERMI_ANIME_BIN"] = str(ensure_cli_shim())
     env["TERMI_ANIME_SESSION"] = "1"
-    print("starting termi-anime session (bash). exit to return.")
-    try:
-        return subprocess.call([shell, "--rcfile", str(wrapper), "-i"], env=env)
-    finally:
-        try:
-            wrapper.unlink()
-        except Exception:
-            pass
+    print(f"starting termi-anime session ({shell}). exit to return.")
+    if shell in ("powershell", "pwsh"):
+        # the profile loads as usual; the hook itself comes from the environment
+        env["TERMI_ANIME_HOOK"] = powershell_snippet()
+        return subprocess.call(
+            [exe, "-NoLogo", "-NoExit", "-Command", "Invoke-Expression $env:TERMI_ANIME_HOOK"], env=env)
+    with tempfile.TemporaryDirectory(prefix="termi-anime-") as tmp:
+        if shell == "zsh":
+            # zsh has no --rcfile: point ZDOTDIR at files that load the user's own
+            user_dir = env.get("ZDOTDIR") or str(Path.home())
+            src = shlex.quote(user_dir)
+            (Path(tmp) / ".zshenv").write_text(
+                f"[[ -f {src}/.zshenv ]] && source {src}/.zshenv\nZDOTDIR={shlex.quote(tmp)}\n", encoding="utf-8")
+            (Path(tmp) / ".zshrc").write_text(
+                f"ZDOTDIR={src}\n"
+                f"[[ ${{HISTFILE:-}} == {shlex.quote(tmp)}/* ]] && HISTFILE={src}/.zsh_history\n"
+                f"[[ -f {src}/.zshrc ]] && source {src}/.zshrc\n" + ZSH_SNIPPET, encoding="utf-8")
+            env["ZDOTDIR"] = tmp
+            return subprocess.call([exe, "-i"], env=env)
+        rc = Path(tmp) / "bashrc"
+        user_rc = shlex.quote(str(rc_paths_for("bash")[0]))
+        rc.write_text(f"[ -f {user_rc} ] && source {user_rc}\n" + BASH_SNIPPET, encoding="utf-8")
+        return subprocess.call([exe, "--rcfile", str(rc), "-i"], env=env)
+
+
+def cmd_sound(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    if args.action in ("on", "off"):
+        cfg["sound"] = args.action == "on"
+        save_config(cfg)
+    elif args.action == "volume":
+        if args.value is None or not args.value.isdigit() or int(args.value) > 100:
+            print("use: termi-anime sound volume <0-100>", file=sys.stderr)
+            return 2
+        cfg["volume"] = int(args.value)
+        save_config(cfg)
+    elif args.action == "test":
+        if args.value and args.value not in list_pets():
+            print(f"unknown pet: {args.value}. choices: {', '.join(list_pets())}", file=sys.stderr)
+            return 2
+        failed = False
+        for name in [args.value] if args.value else list_pets():
+            for kind in sound.KINDS:
+                result = sound.play(name, kind, wait=True)
+                failed = failed or result == "failed"
+                print(f"{get_pet(name).emoji} {name:8} {kind:5} {result}")
+        return 1 if failed else 0
+    player = sound.player_command()
+    print(f"sound: {'on' if sound.enabled() else 'off'}  volume: {sound.volume()}  "
+          f"player: {'winsound' if IS_WINDOWS else player[0] if player else 'terminal bell'}")
+    return 0
 
 
 def cmd_config(args: argparse.Namespace) -> int:
@@ -372,7 +388,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd")
 
     pi = sub.add_parser("init", help="install/remove shell hook")
-    pi.add_argument("shell", choices=["bash", "zsh"])
+    pi.add_argument("shell", choices=SHELLS)
     pi.add_argument("--remove", action="store_true")
     pi.set_defaults(func=cmd_init)
 
@@ -403,6 +419,8 @@ def build_parser() -> argparse.ArgumentParser:
     pa.add_argument("--cmd", default="")
     pa.add_argument("--elapsed", type=float, default=0.0)
     pa.add_argument("--no-color", action="store_true")
+    pa.add_argument("--tty", action="store_true", help="draw on the terminal even if stdout is captured")
+    pa.add_argument("--badge", action="store_true", help="print the prompt badge to stdout afterwards")
     pa.set_defaults(func=cmd_animate)
 
     ppr = sub.add_parser("prompt", help="print prompt badge (used by shell hook)")
@@ -424,11 +442,18 @@ def build_parser() -> argparse.ArgumentParser:
     pw.add_argument("--listen", action="store_true")
     pw.set_defaults(func=cmd_wander)
 
-    psu = sub.add_parser("summon", help="open companion pane (tmux preferred)")
+    psu = sub.add_parser("summon", help="start a shell here with the pet reacting to every command")
+    psu.add_argument("--shell", choices=SHELLS)
     psu.set_defaults(func=cmd_summon)
 
-    pse = sub.add_parser("session", help="start a bash session with termi-anime hook loaded")
+    pse = sub.add_parser("session", help="start a shell with the termi-anime hook loaded")
+    pse.add_argument("--shell", choices=SHELLS)
     pse.set_defaults(func=cmd_session)
+
+    psn = sub.add_parser("sound", help="pet sounds: on, off, volume, test")
+    psn.add_argument("action", nargs="?", default="status", choices=["status", "on", "off", "volume", "test"])
+    psn.add_argument("value", nargs="?", help="volume 0-100, or a pet name for test")
+    psn.set_defaults(func=cmd_sound)
 
     pc = sub.add_parser("config", help="show/set config")
     csub = pc.add_subparsers(dest="config_action")
@@ -448,12 +473,9 @@ def main(argv: list[str] | None = None) -> int:
     if not hasattr(args, "func"):
         parser.print_help()
         return 0
-    try:
-        # keep ~/.local/bin/termi-anime fresh so hooks work without pip install
-        ensure_cli_shim()
-        return int(args.func(args))
-    finally:
-        _close_socket_server()
+    prepare_stdout()
+    ensure_cli_shim()  # keep it fresh so hooks work without pip install
+    return int(args.func(args))
 
 
 if __name__ == "__main__":

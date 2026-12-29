@@ -1,0 +1,5 @@
+*
+!pyproject.toml
+!termi_anime
+!tests
+**/__pycache__

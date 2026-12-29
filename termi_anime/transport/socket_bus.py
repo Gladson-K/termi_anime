@@ -1,12 +1,21 @@
+"""Local event feed from shell hooks to a running GUI.
+
+Unix uses a datagram socket file. Windows Python has no AF_UNIX datagrams, so
+there it is UDP bound to 127.0.0.1, with the port and a random token stored in
+the user's state directory (events without the token are ignored).
+"""
 from __future__ import annotations
 
 import json
 import os
+import secrets
 import socket
 from pathlib import Path
 from typing import Any
 
 from ..core.state import STATE_DIR
+
+USE_UDP = os.name == "nt" or not hasattr(socket, "AF_UNIX")
 
 
 def socket_path(scope: str | None = None) -> Path:
@@ -22,19 +31,22 @@ def send_event(payload: dict[str, Any], scope: str | None = None) -> bool:
     path = socket_path(scope)
     if not path.exists():
         return False
-    data = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     try:
-        s.setblocking(False)
-        s.sendto(data, str(path))
+        if USE_UDP:
+            info = json.loads(path.read_text(encoding="utf-8"))
+            address: Any = ("127.0.0.1", int(info["port"]))
+            payload = {**payload, "token": info["token"]}
+            family = socket.AF_INET
+        else:
+            address = str(path)
+            family = socket.AF_UNIX
+        data = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
+        with socket.socket(family, socket.SOCK_DGRAM) as s:
+            s.setblocking(False)
+            s.sendto(data, address)
         return True
     except Exception:
         return False
-    finally:
-        try:
-            s.close()
-        except Exception:
-            pass
 
 
 class EventServer:
@@ -42,6 +54,7 @@ class EventServer:
         self.scope = scope
         self.path = socket_path(scope)
         self.sock: socket.socket | None = None
+        self.token = ""
 
     def __enter__(self) -> "EventServer":
         self.start()
@@ -52,16 +65,18 @@ class EventServer:
 
     def start(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        if self.path.exists():
-            try:
-                self.path.unlink()
-            except Exception:
-                pass
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-        s.bind(str(self.path))
+        self.path.unlink(missing_ok=True)
+        if USE_UDP:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.bind(("127.0.0.1", 0))
+            self.token = secrets.token_hex(16)
+            self.path.write_text(json.dumps({"port": s.getsockname()[1], "token": self.token}), encoding="utf-8")
+        else:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            s.bind(str(self.path))
         try:
             os.chmod(self.path, 0o600)
-        except Exception:
+        except OSError:
             pass
         s.setblocking(False)
         self.sock = s
@@ -71,24 +86,21 @@ class EventServer:
             return None
         try:
             data, _ = self.sock.recvfrom(65536)
-        except BlockingIOError:
+            event = json.loads(data.decode("utf-8"))
+        except (OSError, ValueError):
             return None
-        except Exception:
+        if not isinstance(event, dict):
             return None
-        try:
-            return json.loads(data.decode("utf-8").strip())
-        except Exception:
+        token = event.pop("token", "")
+        if USE_UDP and not secrets.compare_digest(str(token), self.token):
             return None
+        return event
 
     def close(self) -> None:
         if self.sock:
-            try:
-                self.sock.close()
-            except Exception:
-                pass
+            self.sock.close()
             self.sock = None
-        try:
-            if self.path.exists():
-                self.path.unlink()
-        except Exception:
-            pass
+            try:
+                self.path.unlink(missing_ok=True)
+            except OSError:
+                pass
